@@ -82,9 +82,11 @@ zinit light quinnjr/zsh-claude-bedrock
 
 ```zsh
 git clone https://github.com/quinnjr/zsh-claude-bedrock ~/.zsh/zsh-claude-bedrock
-echo 'source ~/.zsh/zsh-claude-bedrock/claude-bedrock.plugin.zsh' >> ~/.zshrc
+f=~/.zsh/zsh-claude-bedrock/claude-bedrock.plugin.zsh
+printf '\nif [ -f "%s" ]; then source "%s"; fi # zsh-claude-bedrock\n' "$f" "$f" >> ~/.zshrc
 ```
 
+This writes the same line `install.sh` uses, so the installer can later update or uninstall it.
 For tab completion, source it after `compinit` (oh-my-zsh does this for you).
 
 ## Storage

@@ -276,6 +276,27 @@ omz_disable() {
   fi
 }
 
+# Lines (with numbers) that source the plugin but were not written by this installer,
+# e.g. from a manual install.
+unmarked_lines() {
+  if [ ! -f "$ZSHRC" ]; then
+    return 0
+  fi
+  # grep exits 1 when nothing matches; that is not an error here.
+  if ! grep -nF "$PLUGIN.plugin.zsh" "$ZSHRC" | grep -vF "$MARKER"; then
+    :
+  fi
+}
+
+warn_unmarked() {
+  found=$(unmarked_lines)
+  if [ -n "$found" ]; then
+    say "warning: $ZSHRC has line(s) sourcing the plugin that this installer did not add;"
+    say "         $1:"
+    printf '%s\n' "$found" | sed 's/^/           /'
+  fi
+}
+
 plain_enable() {
   line="if [ -f \"$DIR/$PLUGIN.plugin.zsh\" ]; then source \"$DIR/$PLUGIN.plugin.zsh\"; fi $MARKER"
   if [ -f "$ZSHRC" ] && grep -qF "$MARKER" "$ZSHRC"; then
@@ -291,6 +312,10 @@ plain_enable() {
     if commit_rc "$tmp"; then
       say "updated source line in $ZSHRC"
     fi
+    return 0
+  fi
+  if [ -n "$(unmarked_lines)" ]; then
+    warn_unmarked "not adding another; make sure it points at $DIR"
     return 0
   fi
   if [ -f "$ZSHRC" ]; then
@@ -350,6 +375,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
   if [ "$EDIT_RC" -eq 1 ]; then
     omz_disable
     plain_disable
+    warn_unmarked "remove them, or new shells will report a missing file"
   fi
   for d in "$@"; do
     rm -rf "$d"
@@ -410,6 +436,7 @@ if [ "$EDIT_RC" -eq 1 ]; then
   if [ "$MODE" = omz ]; then
     plain_disable
     omz_enable
+    warn_unmarked "remove them, or the plugin will load twice"
   else
     omz_disable
     plain_enable
