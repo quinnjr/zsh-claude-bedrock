@@ -34,6 +34,26 @@ Notes:
 
 ## Install
 
+### Install script
+
+```zsh
+curl -fsSL https://raw.githubusercontent.com/quinnjr/zsh-claude-bedrock/main/install.sh | sh
+```
+
+It detects oh-my-zsh: if present, it clones into `$ZSH_CUSTOM/plugins/claude-bedrock` and adds
+`claude-bedrock` to `plugins=(...)` in `~/.zshrc`; otherwise it clones into
+`~/.zsh/zsh-claude-bedrock` and appends a `source` line. Run it again to update. A timestamped
+backup of `~/.zshrc` is written before any edit.
+
+```zsh
+sh install.sh --help                      # options
+sh install.sh --ref v1.0.0                # a specific tag or branch
+sh install.sh --dir ~/somewhere --no-rc   # custom location, leave ~/.zshrc alone
+curl -fsSL https://raw.githubusercontent.com/quinnjr/zsh-claude-bedrock/main/install.sh | sh -s -- --uninstall
+```
+
+Uninstalling removes the checkout and the `~/.zshrc` entry; stored profiles are kept.
+
 ### oh-my-zsh
 
 ```zsh

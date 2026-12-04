@@ -25,6 +25,21 @@ USAGE
 _cbr_file()    { print -r -- "$CLAUDE_BEDROCK_HOME/profiles"; }
 _cbr_default() { print -r -- "$CLAUDE_BEDROCK_HOME/default"; }
 
+# Prints the default profile name (first line of the default file, CR stripped).
+_cbr_default_name() {
+  emulate -L zsh
+  local d=""
+  if [[ ! -f "$(_cbr_default)" ]]; then
+    return 1
+  fi
+  if ! IFS= read -r d < "$(_cbr_default)"; then
+    if [[ -z $d ]]; then
+      return 1
+    fi
+  fi
+  print -r -- "${d%$'\r'}"
+}
+
 _cbr_ensure() {
   emulate -L zsh
   mkdir -p -- "$CLAUDE_BEDROCK_HOME"
@@ -185,7 +200,7 @@ cbr() {
       fi
       _cbr_ensure
       if ! _cbr_rewrite "$name" "$name"$'\t'"$profile"$'\t'"$region"$'\t'"$model"; then
-        print -u2 "cbr: failed to write $(_cbr_file)"
+        print -ru2 -- "cbr: failed to write $(_cbr_file)"
         return 1
       fi
       if [[ ! -s "$(_cbr_default)" ]]; then
@@ -206,10 +221,10 @@ cbr() {
         return 1
       fi
       if ! _cbr_rewrite "$1"; then
-        print -u2 "cbr: failed to write $(_cbr_file)"
+        print -ru2 -- "cbr: failed to write $(_cbr_file)"
         return 1
       fi
-      if [[ -f "$(_cbr_default)" && "$(<"$(_cbr_default)")" == "$1" ]]; then
+      if [[ "$(_cbr_default_name)" == "$1" ]]; then
         rm -f -- "$(_cbr_default)"
       fi
       print -r -- "cbr: removed '$1'"
@@ -222,11 +237,9 @@ cbr() {
         print "cbr: no stored profiles (add one with: cbr add <name> <aws-profile> <region> [model])"
         return 0
       fi
-      local def="" line mark
+      local def line mark
       local -a f
-      if [[ -f "$(_cbr_default)" ]]; then
-        def=$(<"$(_cbr_default)")
-      fi
+      def=$(_cbr_default_name)
       for line in "${lines[@]}"; do
         f=("${(@ps:\t:)line}")
         mark=" "
@@ -261,8 +274,8 @@ cbr() {
         return 2
       fi
       local name=${1-}
-      if [[ -z $name && -f "$(_cbr_default)" ]]; then
-        name=$(<"$(_cbr_default)")
+      if [[ -z $name ]]; then
+        name=$(_cbr_default_name)
       fi
       if [[ -z $name ]]; then
         print -u2 "cbr: no name given and no default set (see: cbr ls)"
@@ -313,7 +326,11 @@ cbr() {
         _cbr_restore "$v"
       done
       unset CBR_ACTIVE
-      print "cbr: Bedrock OFF"
+      if [[ -n ${CLAUDE_CODE_USE_BEDROCK-} && $CLAUDE_CODE_USE_BEDROCK != (0|false) ]]; then
+        print -r -- "cbr: previous env restored (CLAUDE_CODE_USE_BEDROCK=$CLAUDE_CODE_USE_BEDROCK was already set before cbr on)"
+      else
+        print "cbr: Bedrock OFF"
+      fi
       ;;
 
     status)
