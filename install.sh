@@ -282,8 +282,8 @@ unmarked_lines() {
   if [ ! -f "$ZSHRC" ]; then
     return 0
   fi
-  # grep exits 1 when nothing matches; that is not an error here.
-  if ! grep -nF "$PLUGIN.plugin.zsh" "$ZSHRC" | grep -vF "$MARKER"; then
+  # Commented-out lines don't count. grep exits 1 when nothing matches; not an error here.
+  if ! grep -nF "$PLUGIN.plugin.zsh" "$ZSHRC" | grep -vF "$MARKER" | grep -v '^[0-9]*:[[:space:]]*#'; then
     :
   fi
 }
