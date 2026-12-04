@@ -173,8 +173,16 @@ is_our_checkout() {
   return 1
 }
 
+# Back up .zshrc once per run, before the first edit, so the backup is the original.
+BACKED_UP=0
 backup_rc() {
-  cp -p "$ZSHRC" "$ZSHRC.bak-cbr.$(date +%Y%m%d%H%M%S)"
+  if [ "$BACKED_UP" -eq 1 ]; then
+    return 0
+  fi
+  if ! cp -p "$ZSHRC" "$ZSHRC.bak-cbr.$(date +%Y%m%d%H%M%S).$$"; then
+    return 1
+  fi
+  BACKED_UP=1
 }
 
 # Replace .zshrc with $1 only if it differs; keeps the original inode (and any symlink).
@@ -184,8 +192,14 @@ commit_rc() {
     rm -f "$1"
     return 1
   fi
-  backup_rc
-  cat "$1" > "$ZSHRC"
+  if ! backup_rc; then
+    rm -f "$1"
+    die "could not back up $ZSHRC; not editing it"
+  fi
+  if ! cat "$1" > "$ZSHRC"; then
+    rm -f "$1"
+    die "failed to write $ZSHRC"
+  fi
   rm -f "$1"
   return 0
 }
@@ -280,9 +294,13 @@ plain_enable() {
     return 0
   fi
   if [ -f "$ZSHRC" ]; then
-    backup_rc
+    if ! backup_rc; then
+      die "could not back up $ZSHRC; not editing it"
+    fi
   fi
-  printf '\n%s\n' "$line" >> "$ZSHRC"
+  if ! printf '\n%s\n' "$line" >> "$ZSHRC"; then
+    die "failed to write $ZSHRC"
+  fi
   say "added source line to $ZSHRC"
 }
 
@@ -305,9 +323,11 @@ plain_disable() {
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  # Every place an install could be: the target, the source line's dir, oh-my-zsh's dir.
-  targets=""
-  for d in "$DIR" "$MARKER_DIR" "$OMZ_PLUGIN_DIR"; do
+  # Every place an install could be: the target, the source line's dir, oh-my-zsh's dir,
+  # and the default plain location. Collected in "$@" so paths with spaces stay intact.
+  DEFAULT_PLAIN_DIR=$(canon "$HOME/.zsh/$REPO_NAME")
+  set --
+  for d in "$DIR" "$MARKER_DIR" "$OMZ_PLUGIN_DIR" "$DEFAULT_PLAIN_DIR"; do
     if [ -z "$d" ] || [ ! -e "$d" ]; then
       continue
     fi
@@ -317,16 +337,21 @@ if [ "$UNINSTALL" -eq 1 ]; then
       fi
       continue
     fi
-    case " $targets " in
-      *" $d "*) ;;
-      *) targets="$targets $d" ;;
-    esac
+    dup=0
+    for t in "$@"; do
+      if [ "$t" = "$d" ]; then
+        dup=1
+      fi
+    done
+    if [ "$dup" -eq 0 ]; then
+      set -- "$@" "$d"
+    fi
   done
   if [ "$EDIT_RC" -eq 1 ]; then
     omz_disable
     plain_disable
   fi
-  for d in $targets; do
+  for d in "$@"; do
     rm -rf "$d"
     say "removed $d"
   done
