@@ -98,7 +98,7 @@ Profiles are stored in `${CLAUDE_BEDROCK_HOME:-${XDG_CONFIG_HOME:-~/.config}/cla
 
 ## Requirements
 
-- zsh 5.x
+- zsh 5.1 or newer
 - AWS credentials for the profiles you store (`aws configure` / `aws configure sso`). The AWS
   CLI is optional; if present, `cbr add` warns about unknown profile names.
 

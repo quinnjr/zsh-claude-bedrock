@@ -7,7 +7,8 @@
 # With oh-my-zsh it clones into $ZSH_CUSTOM/plugins/claude-bedrock and adds
 # `claude-bedrock` to plugins=(...) in your .zshrc. Otherwise (or with a custom --dir)
 # it clones into ~/.zsh/zsh-claude-bedrock and appends a `source` line to your .zshrc.
-# Running it again updates the existing checkout. Your stored profiles are never touched.
+# Running it again updates the existing install wherever it is. Your stored profiles are
+# never touched.
 set -eu
 
 REPO_URL=${CBR_REPO_URL:-https://github.com/quinnjr/zsh-claude-bedrock.git}
@@ -27,13 +28,14 @@ usage() {
   cat <<'USAGE'
 Usage: install.sh [--dir <path>] [--ref <branch|tag>] [--no-rc] [--uninstall]
 
-  --dir <path>   install location (default: $ZSH_CUSTOM/plugins/claude-bedrock with
-                 oh-my-zsh, otherwise ~/.zsh/zsh-claude-bedrock). A non-default location
-                 is always loaded with a `source` line, even with oh-my-zsh.
+  --dir <path>   install location (default: the existing install, else
+                 $ZSH_CUSTOM/plugins/claude-bedrock with oh-my-zsh, else
+                 ~/.zsh/zsh-claude-bedrock). A location outside oh-my-zsh's plugin folder
+                 is loaded with a `source` line.
   --ref <ref>    branch or tag to install (default: the repo's default branch; re-running
                  without --ref moves a pinned checkout back to it)
   --no-rc        don't edit your .zshrc
-  --uninstall    remove the plugin and its .zshrc entry (stored profiles are kept)
+  --uninstall    remove the plugin and its .zshrc entries (stored profiles are kept)
 USAGE
 }
 
@@ -54,12 +56,31 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# Make a user-supplied --dir absolute so the .zshrc entry works from any directory.
-if [ -n "$DIR" ]; then
-  case $DIR in
+# Absolute path with trailing slashes removed; the parent is resolved (.., symlinks)
+# when it exists, so equal locations compare equal.
+canon() {
+  p=$1
+  case $p in
     /*) ;;
-    *)  DIR="$(pwd)/$DIR" ;;
+    *)  p="$(pwd)/$p" ;;
   esac
+  while [ "${p%/}" != "$p" ] && [ "$p" != "/" ]; do
+    p=${p%/}
+  done
+  parent=$(dirname "$p")
+  base=$(basename "$p")
+  if [ -d "$parent" ]; then
+    parent=$(cd "$parent" && pwd -P)
+  fi
+  if [ "$parent" = "/" ]; then
+    printf '/%s\n' "$base"
+  else
+    printf '%s/%s\n' "$parent" "$base"
+  fi
+}
+
+if [ -n "$DIR" ]; then
+  DIR=$(canon "$DIR")
 fi
 
 # ZDOTDIR is often set in ~/.zshenv without export, so ask zsh for it.
@@ -86,7 +107,9 @@ omz_custom_dir() {
   fi
   if [ -n "$assign" ] && command -v zsh >/dev/null 2>&1; then
     val=""
-    if val=$(ZSH="$OMZ_DIR" zsh -fc "$assign"'; print -r -- "$ZSH_CUSTOM"' 2>/dev/null); then
+    # Newline (not ;) so a trailing comment on the assignment can't swallow the print.
+    if val=$(ZSH="$OMZ_DIR" zsh -fc "$assign
+print -r -- \"\$ZSH_CUSTOM\"" 2>/dev/null); then
       if [ -n "$val" ]; then
         printf '%s\n' "$val"
         return 0
@@ -96,25 +119,45 @@ omz_custom_dir() {
   printf '%s\n' "$OMZ_DIR/custom"
 }
 
-MODE=plain
+# Plugin directory named by an existing marked source line, if any.
+marker_dir() {
+  if [ ! -f "$ZSHRC" ]; then
+    return 0
+  fi
+  grep -F "$MARKER" "$ZSHRC" | tail -n 1 |
+    sed -n "s|.*source \"\(.*\)/$PLUGIN\.plugin\.zsh\".*|\1|p"
+}
+
+HAVE_OMZ=0
+OMZ_PLUGIN_DIR=""
 if [ -f "$OMZ_DIR/oh-my-zsh.sh" ]; then
-  OMZ_PLUGIN_DIR="$(omz_custom_dir)/plugins/$PLUGIN"
-  if [ -z "$DIR" ] || [ "$DIR" = "$OMZ_PLUGIN_DIR" ]; then
-    MODE=omz
+  HAVE_OMZ=1
+  OMZ_PLUGIN_DIR=$(canon "$(omz_custom_dir)/plugins/$PLUGIN")
+fi
+MARKER_DIR=$(marker_dir)
+
+if [ -z "$DIR" ]; then
+  if [ -n "$MARKER_DIR" ]; then
+    DIR=$MARKER_DIR
+  elif [ "$HAVE_OMZ" -eq 1 ]; then
     DIR=$OMZ_PLUGIN_DIR
+  else
+    DIR=$(canon "$HOME/.zsh/$REPO_NAME")
   fi
 fi
-if [ -z "$DIR" ]; then
-  DIR="$HOME/.zsh/$REPO_NAME"
+MODE=plain
+if [ "$HAVE_OMZ" -eq 1 ] && [ "$DIR" = "$OMZ_PLUGIN_DIR" ]; then
+  MODE=omz
 fi
 
 # True only for a checkout of this plugin, so we never update or delete anything else.
 is_our_checkout() {
-  if [ ! -d "$DIR/.git" ] || [ ! -f "$DIR/$PLUGIN.plugin.zsh" ]; then
+  d=$1
+  if [ ! -d "$d/.git" ] || [ ! -f "$d/$PLUGIN.plugin.zsh" ]; then
     return 1
   fi
   url=""
-  if ! url=$(git -C "$DIR" remote get-url origin 2>/dev/null); then
+  if ! url=$(git -C "$d" remote get-url origin 2>/dev/null); then
     return 1
   fi
   url=${url%/}
@@ -154,12 +197,12 @@ omz_enable() {
     return 0
   fi
   if awk -v p="$PLUGIN" '
-      { line = $0; sub(/#.*/, "", line) }
-      line ~ /^[[:space:]]*plugins=\(/ { inlist = 1 }
+      { code = $0; sub(/#.*/, "", code) }
+      code ~ /^[[:space:]]*plugins=\(/ { inlist = 1 }
       inlist {
-        n = split(line, w, /[[:space:]()=]+/)
+        n = split(code, w, /[[:space:]()=]+/)
         for (i = 1; i <= n; i++) { if (w[i] == p) { found = 1 } }
-        if (line ~ /\)/) { exit }
+        if (code ~ /\)/) { exit }
       }
       END { exit found ? 0 : 1 }' "$ZSHRC"; then
     say "'$PLUGIN' already in plugins=(...)"
@@ -182,23 +225,36 @@ omz_enable() {
   fi
 }
 
+# Removes the plugin from plugins=(...) wherever it appears in the list (start, middle or
+# end of a line, any whitespace), leaving comments and untouched lines byte-for-byte.
 omz_disable() {
   if [ ! -f "$ZSHRC" ]; then
     return 0
   fi
   tmp=$(mktemp "$ZSHRC.XXXXXX")
   awk -v p="$PLUGIN" '
-    /^[[:space:]]*plugins=\(/ { inlist = 1 }
+    {
+      code = $0; comment = ""
+      if (match(code, /#/)) { comment = substr(code, RSTART); code = substr(code, 1, RSTART - 1) }
+    }
+    code ~ /^[[:space:]]*plugins=\(/ { inlist = 1 }
     inlist {
-      line = $0
-      if (line ~ "^[[:space:]]*" p "[[:space:]]*$") { next }
-      while (match(line, "[[:space:](]" p "[[:space:])]")) {
-        line = substr(line, 1, RSTART) substr(line, RSTART + RLENGTH - 1)
+      closes = (code ~ /\)/)
+      padded = " " code " "
+      changed = 0
+      while (match(padded, "[[:space:](]" p "[[:space:])]")) {
+        padded = substr(padded, 1, RSTART) substr(padded, RSTART + RLENGTH - 1)
+        changed = 1
       }
-      gsub(/\([[:space:]]+/, "(", line)
-      gsub(/[[:space:]]+\)/, ")", line)
-      $0 = line
-      if ($0 ~ /\)/) { inlist = 0 }
+      if (closes) { inlist = 0 }
+      if (changed) {
+        code = substr(padded, 2, length(padded) - 2)
+        gsub(/\([[:space:]]+/, "(", code)
+        gsub(/[[:space:]]+\)/, ")", code)
+        if (comment == "") { sub(/[[:space:]]+$/, "", code) }
+        if (code ~ /^[[:space:]]*$/ && comment == "") { next }
+        $0 = code comment
+      }
     }
     { print }' "$ZSHRC" > "$tmp"
   if commit_rc "$tmp"; then
@@ -208,11 +264,22 @@ omz_disable() {
 
 plain_enable() {
   line="if [ -f \"$DIR/$PLUGIN.plugin.zsh\" ]; then source \"$DIR/$PLUGIN.plugin.zsh\"; fi $MARKER"
-  if [ -f "$ZSHRC" ]; then
-    if grep -qF "$MARKER" "$ZSHRC"; then
+  if [ -f "$ZSHRC" ] && grep -qF "$MARKER" "$ZSHRC"; then
+    if grep -qxF "$line" "$ZSHRC"; then
       say "source line already in $ZSHRC"
       return 0
     fi
+    # Points somewhere else: replace the old line(s) in place of the first one.
+    tmp=$(mktemp "$ZSHRC.XXXXXX")
+    awk -v m="$MARKER" -v l="$line" '
+      index($0, m) { if (!done) { print l; done = 1 }; next }
+      { print }' "$ZSHRC" > "$tmp"
+    if commit_rc "$tmp"; then
+      say "updated source line in $ZSHRC"
+    fi
+    return 0
+  fi
+  if [ -f "$ZSHRC" ]; then
     backup_rc
   fi
   printf '\n%s\n' "$line" >> "$ZSHRC"
@@ -224,11 +291,11 @@ plain_disable() {
     return 0
   fi
   tmp=$(mktemp "$ZSHRC.XXXXXX")
-  set +e
-  grep -vF "$MARKER" "$ZSHRC" > "$tmp"
-  rc=$?
-  set -e
-  if [ "$rc" -gt 1 ]; then
+  # Drop marked lines, plus the blank line plain_enable put before each one.
+  if ! awk -v m="$MARKER" '
+      index($0, m) { if (pend && prev == "") { pend = 0 }; next }
+      { if (pend) { print prev }; prev = $0; pend = 1 }
+      END { if (pend) { print prev } }' "$ZSHRC" > "$tmp"; then
     rm -f "$tmp"
     die "failed to read $ZSHRC"
   fi
@@ -238,20 +305,31 @@ plain_disable() {
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  if [ -e "$DIR" ] && ! is_our_checkout; then
-    die "$DIR is not a $REPO_NAME checkout; not removing it (nothing was changed)"
-  fi
-  if [ "$EDIT_RC" -eq 1 ]; then
-    if [ "$MODE" = omz ]; then
-      omz_disable
-    else
-      plain_disable
+  # Every place an install could be: the target, the source line's dir, oh-my-zsh's dir.
+  targets=""
+  for d in "$DIR" "$MARKER_DIR" "$OMZ_PLUGIN_DIR"; do
+    if [ -z "$d" ] || [ ! -e "$d" ]; then
+      continue
     fi
+    if ! is_our_checkout "$d"; then
+      if [ "$d" = "$DIR" ]; then
+        die "$d is not a $REPO_NAME checkout; not removing it (nothing was changed)"
+      fi
+      continue
+    fi
+    case " $targets " in
+      *" $d "*) ;;
+      *) targets="$targets $d" ;;
+    esac
+  done
+  if [ "$EDIT_RC" -eq 1 ]; then
+    omz_disable
+    plain_disable
   fi
-  if [ -e "$DIR" ]; then
-    rm -rf "$DIR"
-    say "removed $DIR"
-  fi
+  for d in $targets; do
+    rm -rf "$d"
+    say "removed $d"
+  done
   say "done. Stored profiles in ${CLAUDE_BEDROCK_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/claude-bedrock} were left in place."
   exit 0
 fi
@@ -266,20 +344,26 @@ fi
 GIT="git -c advice.detachedHead=false"
 
 if [ -e "$DIR" ]; then
-  if ! is_our_checkout; then
+  if ! is_our_checkout "$DIR"; then
     die "$DIR exists and is not a $REPO_NAME checkout; remove it or pass --dir"
   fi
   say "updating $DIR"
   $GIT -C "$DIR" fetch --quiet --tags origin
   if [ -n "$REF" ]; then
     $GIT -C "$DIR" checkout --quiet "$REF"
-  elif ! git -C "$DIR" symbolic-ref -q HEAD >/dev/null; then
-    # Previously pinned to a tag: go back to following the default branch.
+  else
+    # No --ref: follow the default branch, even if a tag or other branch was pinned before.
     git -C "$DIR" remote set-head origin -a >/dev/null
     def=$(git -C "$DIR" symbolic-ref --short refs/remotes/origin/HEAD)
     def=${def#origin/}
-    $GIT -C "$DIR" checkout --quiet -B "$def" "origin/$def"
-    say "was pinned; now following '$def'"
+    cur=""
+    if ! cur=$(git -C "$DIR" symbolic-ref --short -q HEAD); then
+      cur=""
+    fi
+    if [ "$cur" != "$def" ]; then
+      $GIT -C "$DIR" checkout --quiet -B "$def" "origin/$def"
+      say "now following '$def'"
+    fi
   fi
   if git -C "$DIR" symbolic-ref -q HEAD >/dev/null; then
     $GIT -C "$DIR" pull --quiet --ff-only
@@ -297,9 +381,12 @@ else
 fi
 
 if [ "$EDIT_RC" -eq 1 ]; then
+  # Enable for the chosen mode and drop the other mode's entry, so it never loads twice.
   if [ "$MODE" = omz ]; then
+    plain_disable
     omz_enable
   else
+    omz_disable
     plain_enable
   fi
 fi

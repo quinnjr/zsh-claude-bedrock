@@ -152,14 +152,19 @@ _cbr_rewrite() {
   if ! tmp=$(mktemp "${target:h}/.profiles.XXXXXX"); then
     return 1
   fi
+  # Copy the target first so the rewrite keeps its mode (portable; no chmod --reference),
+  # then truncate-and-write, which preserves that mode.
+  if [[ -e $target ]]; then
+    cp -p -- "$target" "$tmp" 2>/dev/null
+  fi
   if (( ${#out} )); then
     if ! print -rl -- "${out[@]}" > "$tmp"; then
       rm -f -- "$tmp"
       return 1
     fi
-  fi
-  if [[ -e $target ]]; then
-    chmod --reference="$target" -- "$tmp" 2>/dev/null
+  elif ! : > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
   fi
   if ! mv -f -- "$tmp" "$target"; then
     rm -f -- "$tmp"
