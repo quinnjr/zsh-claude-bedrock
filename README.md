@@ -42,17 +42,20 @@ curl -fsSL https://raw.githubusercontent.com/quinnjr/zsh-claude-bedrock/main/ins
 
 It detects oh-my-zsh: if present, it clones into `$ZSH_CUSTOM/plugins/claude-bedrock` and adds
 `claude-bedrock` to `plugins=(...)` in `~/.zshrc`; otherwise it clones into
-`~/.zsh/zsh-claude-bedrock` and appends a `source` line. Run it again to update. A timestamped
-backup of `~/.zshrc` is written before any edit.
+`~/.zsh/zsh-claude-bedrock` and appends a `source` line. A custom `--dir` always uses a `source`
+line, since oh-my-zsh only loads plugins from its own folders. It finds your `.zshrc` via `ZDOTDIR`
+and picks up a `ZSH_CUSTOM=` set in it. Run it again to update; a timestamped backup of your
+`.zshrc` is written before any edit.
 
 ```zsh
 sh install.sh --help                      # options
-sh install.sh --ref v1.0.0                # a specific tag or branch
+sh install.sh --ref v1.0.0                # pin a tag or branch (re-run without --ref to unpin)
 sh install.sh --dir ~/somewhere --no-rc   # custom location, leave ~/.zshrc alone
 curl -fsSL https://raw.githubusercontent.com/quinnjr/zsh-claude-bedrock/main/install.sh | sh -s -- --uninstall
 ```
 
-Uninstalling removes the checkout and the `~/.zshrc` entry; stored profiles are kept.
+Uninstalling removes the checkout and the `.zshrc` entry; stored profiles are kept. The installer
+only ever updates or deletes a directory that is a checkout of this repo.
 
 ### oh-my-zsh
 

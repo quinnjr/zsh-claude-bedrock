@@ -1,4 +1,4 @@
-# claude-bedrock.zsh: switch Claude Code onto Amazon Bedrock with a stored AWS profile/region.
+# claude-bedrock.plugin.zsh: switch Claude Code onto Amazon Bedrock with a stored AWS profile/region.
 #
 # Run `cbr help` for usage.
 #
